@@ -99,8 +99,15 @@ def month_date_range(month, year=None):
     return start_date, end_date
 
 
+class WeatherDataError(Exception):
+    """Raised when weather data cannot be downloaded or parsed."""
+
+
 def fetch_weather_data(station_id, start_date, end_date, api_key):
-    """Fetch weather data from Weather Underground API"""
+    """Fetch weather data from Weather Underground API.
+
+    Raises WeatherDataError if the request fails.
+    """
     params = {
         'stationId': station_id,
         'format': 'json',
@@ -115,18 +122,21 @@ def fetch_weather_data(station_id, start_date, end_date, api_key):
         response = requests.get(API_URL, params=params, timeout=30)
         response.raise_for_status()
         return response.json()
+    except ValueError as e:
+        raise WeatherDataError(f"Invalid JSON in response: {e}") from e
     except requests.exceptions.RequestException as e:
-        print(f"Error fetching data: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise WeatherDataError(f"Error fetching data: {e}") from e
 
 
 def parse_weather_data(json_data):
-    """Parse JSON weather data into CSV format"""
+    """Parse JSON weather data into CSV format.
+
+    Raises WeatherDataError if the response contains no observations.
+    """
     observations = json_data.get('observations', [])
 
     if not observations:
-        print("Error: No observations found in response", file=sys.stderr)
-        sys.exit(1)
+        raise WeatherDataError("No observations found in response")
 
     # Build headers from the first observation
     headers = ['Date']
@@ -227,30 +237,86 @@ def save_to_csv(headers, data, filename):
         sys.exit(1)
 
 
+def download_range(start_date, end_date):
+    """Download and parse a single date range. Raises WeatherDataError."""
+    json_data = fetch_weather_data(STATION_ID, start_date, end_date, API_KEY)
+    return parse_weather_data(json_data)
+
+
+def download_year(year):
+    """Download a whole year, one month at a time.
+
+    Months that cannot be downloaded (e.g. months in the future or months
+    the station has no data for) are reported as a warning and skipped,
+    the remaining months are still returned. Raises WeatherDataError only
+    if no month at all could be downloaded.
+    """
+    year = int(year)
+    headers = None
+    data_rows = []
+    missing = []
+
+    for number in range(1, 13):
+        start_date, end_date = month_date_range(number, year)
+        label = f"{MONTH_ABBRS[number - 1]} {year}"
+
+        print(f"Fetching {label} ({start_date} to {end_date}) ...")
+        try:
+            month_headers, month_rows = download_range(start_date, end_date)
+        except WeatherDataError as e:
+            print(f"Warning: skipping {label}: {e}", file=sys.stderr)
+            missing.append(label)
+            continue
+
+        if headers is None:
+            headers = month_headers
+        data_rows.extend(month_rows)
+        print(f"  {len(month_rows)} days")
+
+    if headers is None:
+        raise WeatherDataError(f"No data could be downloaded for year {year}")
+
+    if missing:
+        print(f"Warning: no data for {len(missing)} month(s): "
+              f"{', '.join(missing)}", file=sys.stderr)
+
+    return headers, data_rows
+
+
 def usage():
     prog = sys.argv[0]
     print(f"Usage: {prog} <start_date> <end_date>", file=sys.stderr)
     print(f"       {prog} <month> [year]", file=sys.stderr)
+    print(f"       {prog} <year>", file=sys.stderr)
     print("  Dates in YYYYMMDD format, e.g. 20260401 20260430", file=sys.stderr)
     print("  Month as a number 1-12 or an English name, e.g. 4, Apr, April",
           file=sys.stderr)
     print("  Without a year, the most recent occurrence of the month is used",
           file=sys.stderr)
+    print("  Year as 4 digits, e.g. 2026 - downloads all its months",
+          file=sys.stderr)
     sys.exit(1)
 
 
 def parse_args(argv):
-    """Turn command line arguments into a (start_date, end_date) pair."""
+    """Turn command line arguments into a ('range', (start, end)) or
+    ('year', year) pair."""
     def is_date(value):
         return len(value) == 8 and value.isdigit()
 
+    def is_year(value):
+        return len(value) == 4 and value.isdigit()
+
     if len(argv) == 3 and is_date(argv[1]) and is_date(argv[2]):
-        return argv[1], argv[2]
+        return 'range', (argv[1], argv[2])
+
+    if len(argv) == 2 and is_year(argv[1]):
+        return 'year', int(argv[1])
 
     if len(argv) in (2, 3):
         year = argv[2] if len(argv) == 3 else None
         try:
-            return month_date_range(argv[1], year)
+            return 'range', month_date_range(argv[1], year)
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             usage()
@@ -259,15 +325,26 @@ def parse_args(argv):
 
 
 def main():
-    start_date, end_date = parse_args(sys.argv)
+    mode, value = parse_args(sys.argv)
 
     print(f"Fetching weather data for station {STATION_ID} ...")
-    print(f"Date range: {start_date} to {end_date}")
 
-    json_data = fetch_weather_data(STATION_ID, start_date, end_date, API_KEY)
+    if mode == 'year':
+        year = value
+        start_date, end_date = f"{year:04d}0101", f"{year:04d}1231"
+        print(f"Year: {year}")
+    else:
+        start_date, end_date = value
+        print(f"Date range: {start_date} to {end_date}")
 
-    print("Parsing weather data...")
-    headers, data = parse_weather_data(json_data)
+    try:
+        if mode == 'year':
+            headers, data = download_year(year)
+        else:
+            headers, data = download_range(start_date, end_date)
+    except WeatherDataError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
     output_filename = f"weather_data_{start_date}_{end_date}.csv"
     print(f"Saving data to {output_filename}...")

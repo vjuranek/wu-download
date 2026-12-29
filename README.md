@@ -118,6 +118,17 @@ be given explicitly:
 python3 weather_scraper.py Apr 2025
 ```
 
+To download a whole year, pass the year as four digits:
+
+```bash
+python3 weather_scraper.py 2026
+```
+
+The year is downloaded month by month into a single CSV file. Months that
+cannot be downloaded (months in the future, or months the station has no data
+for) are reported as a warning and skipped - the remaining months are still
+saved. The download only fails if no month at all could be downloaded.
+
 ## Plotting
 
 `plot_weather.py` reads a CSV file produced by the scraper and generates a chart
