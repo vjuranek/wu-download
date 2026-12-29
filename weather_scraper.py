@@ -11,6 +11,7 @@ import os
 import sys
 import requests
 
+from collections import namedtuple
 from datetime import date, datetime
 from pathlib import Path
 
@@ -101,6 +102,9 @@ def month_date_range(month, year=None):
 
 class WeatherDataError(Exception):
     """Raised when weather data cannot be downloaded or parsed."""
+
+
+MonthData = namedtuple('MonthData', 'start_date end_date headers data_rows')
 
 
 def fetch_weather_data(station_id, start_date, end_date, api_key):
@@ -246,14 +250,14 @@ def download_range(start_date, end_date):
 def download_year(year):
     """Download a whole year, one month at a time.
 
+    Returns a list of MonthData, one per successfully downloaded month.
     Months that cannot be downloaded (e.g. months in the future or months
     the station has no data for) are reported as a warning and skipped,
     the remaining months are still returned. Raises WeatherDataError only
     if no month at all could be downloaded.
     """
     year = int(year)
-    headers = None
-    data_rows = []
+    months = []
     missing = []
 
     for number in range(1, 13):
@@ -262,32 +266,45 @@ def download_year(year):
 
         print(f"Fetching {label} ({start_date} to {end_date}) ...")
         try:
-            month_headers, month_rows = download_range(start_date, end_date)
+            headers, data_rows = download_range(start_date, end_date)
         except WeatherDataError as e:
             print(f"Warning: skipping {label}: {e}", file=sys.stderr)
             missing.append(label)
             continue
 
-        if headers is None:
-            headers = month_headers
-        data_rows.extend(month_rows)
-        print(f"  {len(month_rows)} days")
+        months.append(MonthData(start_date, end_date, headers, data_rows))
+        print(f"  {len(data_rows)} days")
 
-    if headers is None:
+    if not months:
         raise WeatherDataError(f"No data could be downloaded for year {year}")
 
     if missing:
         print(f"Warning: no data for {len(missing)} month(s): "
               f"{', '.join(missing)}", file=sys.stderr)
 
+    return months
+
+
+def merge_months(months):
+    """Merge the data of several months into a single (headers, rows) pair."""
+    headers = months[0].headers
+    data_rows = [row for month in months for row in month.data_rows]
     return headers, data_rows
+
+
+def save_months(months):
+    """Save each month into its own CSV file."""
+    for month in months:
+        filename = f"weather_data_{month.start_date}_{month.end_date}.csv"
+        print(f"Saving data to {filename}...")
+        save_to_csv(month.headers, month.data_rows, filename)
 
 
 def usage():
     prog = sys.argv[0]
     print(f"Usage: {prog} <start_date> <end_date>", file=sys.stderr)
     print(f"       {prog} <month> [year]", file=sys.stderr)
-    print(f"       {prog} <year>", file=sys.stderr)
+    print(f"       {prog} [--by-month] <year>", file=sys.stderr)
     print("  Dates in YYYYMMDD format, e.g. 20260401 20260430", file=sys.stderr)
     print("  Month as a number 1-12 or an English name, e.g. 4, Apr, April",
           file=sys.stderr)
@@ -295,52 +312,68 @@ def usage():
           file=sys.stderr)
     print("  Year as 4 digits, e.g. 2026 - downloads all its months",
           file=sys.stderr)
+    print("  --by-month (-m) saves a whole year as one CSV file per month",
+          file=sys.stderr)
     sys.exit(1)
 
 
 def parse_args(argv):
-    """Turn command line arguments into a ('range', (start, end)) or
-    ('year', year) pair."""
+    """Turn command line arguments into a (mode, value, by_month) triple.
+
+    The mode is either 'range', with (start_date, end_date) as the value,
+    or 'year', with the year as the value.
+    """
     def is_date(value):
         return len(value) == 8 and value.isdigit()
 
     def is_year(value):
         return len(value) == 4 and value.isdigit()
 
-    if len(argv) == 3 and is_date(argv[1]) and is_date(argv[2]):
-        return 'range', (argv[1], argv[2])
+    args = [arg for arg in argv[1:] if arg not in ('--by-month', '-m')]
+    by_month = len(args) != len(argv) - 1
 
-    if len(argv) == 2 and is_year(argv[1]):
-        return 'year', int(argv[1])
-
-    if len(argv) in (2, 3):
-        year = argv[2] if len(argv) == 3 else None
+    if len(args) == 2 and is_date(args[0]) and is_date(args[1]):
+        mode, value = 'range', (args[0], args[1])
+    elif len(args) == 1 and is_year(args[0]):
+        mode, value = 'year', int(args[0])
+    elif len(args) in (1, 2):
+        year = args[1] if len(args) == 2 else None
         try:
-            return 'range', month_date_range(argv[1], year)
+            mode, value = 'range', month_date_range(args[0], year)
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             usage()
+    else:
+        usage()
 
-    usage()
+    if by_month and mode != 'year':
+        print("Error: --by-month can only be used when downloading a year",
+              file=sys.stderr)
+        usage()
+
+    return mode, value, by_month
 
 
 def main():
-    mode, value = parse_args(sys.argv)
+    mode, value, by_month = parse_args(sys.argv)
 
     print(f"Fetching weather data for station {STATION_ID} ...")
 
-    if mode == 'year':
-        year = value
-        start_date, end_date = f"{year:04d}0101", f"{year:04d}1231"
-        print(f"Year: {year}")
-    else:
-        start_date, end_date = value
-        print(f"Date range: {start_date} to {end_date}")
-
     try:
         if mode == 'year':
-            headers, data = download_year(year)
+            year = value
+            print(f"Year: {year}")
+            months = download_year(year)
+
+            if by_month:
+                save_months(months)
+                return
+
+            headers, data = merge_months(months)
+            start_date, end_date = f"{year:04d}0101", f"{year:04d}1231"
         else:
+            start_date, end_date = value
+            print(f"Date range: {start_date} to {end_date}")
             headers, data = download_range(start_date, end_date)
     except WeatherDataError as e:
         print(f"Error: {e}", file=sys.stderr)
