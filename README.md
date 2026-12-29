@@ -102,6 +102,22 @@ arguments in `YYYYMMDD` format:
 python3 weather_scraper.py 20260401 20260430
 ```
 
+To download a whole month, pass just the month, either as a number `1`-`12` or
+as an English name (`Apr`, `April`, case insensitive):
+
+```bash
+python3 weather_scraper.py 4
+python3 weather_scraper.py Apr
+```
+
+Without a year, the most recent occurrence of the month is used: the current
+year, or the previous year if that month has not started yet. A year can also
+be given explicitly:
+
+```bash
+python3 weather_scraper.py Apr 2025
+```
+
 ## Plotting
 
 `plot_weather.py` reads a CSV file produced by the scraper and generates a chart

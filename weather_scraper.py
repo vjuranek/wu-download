@@ -4,19 +4,33 @@ Weather Underground Data Scraper (Simple API Version)
 Downloads weather data from Weather Underground API and saves to CSV
 """
 
+import calendar
 import configparser
 import csv
 import os
 import sys
 import requests
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 
 API_URL = "https://api.weather.com/v2/pws/history/daily"
 CONFIG_PATH = os.path.join(Path.home(), ".config", "wu-download.conf")
 CONFIG_SECTION = "wu-download"
+
+MONTH_ABBRS = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+]
+MONTH_FULL_NAMES = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+]
+MONTH_NAMES = {}
+for _names in (MONTH_ABBRS, MONTH_FULL_NAMES):
+    for _number, _name in enumerate(_names, 1):
+        MONTH_NAMES[_name.lower()] = _number
 
 
 def load_config():
@@ -36,6 +50,53 @@ def load_config():
 
 
 API_KEY, STATION_ID = load_config()
+
+
+def parse_month(month):
+    """Convert a month given as 1-12 or as an English name into its number.
+
+    Accepts numbers ("4", "04"), three letter abbreviations ("Apr", "apr")
+    and full names ("April"). Raises ValueError for anything else.
+    """
+    month = str(month).strip()
+
+    if month.isdigit():
+        number = int(month)
+        if 1 <= number <= 12:
+            return number
+        raise ValueError(f"Month number out of range (1-12): {month}")
+
+    try:
+        return MONTH_NAMES[month.lower()]
+    except KeyError:
+        raise ValueError(f"Unknown month: {month}") from None
+
+
+def month_date_range(month, year=None):
+    """Return (start_date, end_date) in YYYYMMDD format for a whole month.
+
+    'month' is a number 1-12 or an English month name (e.g. "Jan", "January").
+    If 'year' is not given, the current year is used, unless that month has
+    not started yet, in which case the same month of the previous year is used.
+    """
+    number = parse_month(month)
+    today = date.today()
+
+    if year is None:
+        year = today.year
+        if number > today.month:
+            year -= 1
+    else:
+        try:
+            year = int(year)
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid year: {year}") from None
+
+    last_day = calendar.monthrange(year, number)[1]
+    start_date = f"{year:04d}{number:02d}01"
+    end_date = f"{year:04d}{number:02d}{last_day:02d}"
+
+    return start_date, end_date
 
 
 def fetch_weather_data(station_id, start_date, end_date, api_key):
@@ -166,14 +227,39 @@ def save_to_csv(headers, data, filename):
         sys.exit(1)
 
 
-def main():
-    if len(sys.argv) != 3:
-        print(f"Usage: {sys.argv[0]} <start_date> <end_date>", file=sys.stderr)
-        print("  Dates in YYYYMMDD format, e.g. 20260401 20260430", file=sys.stderr)
-        sys.exit(1)
+def usage():
+    prog = sys.argv[0]
+    print(f"Usage: {prog} <start_date> <end_date>", file=sys.stderr)
+    print(f"       {prog} <month> [year]", file=sys.stderr)
+    print("  Dates in YYYYMMDD format, e.g. 20260401 20260430", file=sys.stderr)
+    print("  Month as a number 1-12 or an English name, e.g. 4, Apr, April",
+          file=sys.stderr)
+    print("  Without a year, the most recent occurrence of the month is used",
+          file=sys.stderr)
+    sys.exit(1)
 
-    start_date = sys.argv[1]
-    end_date = sys.argv[2]
+
+def parse_args(argv):
+    """Turn command line arguments into a (start_date, end_date) pair."""
+    def is_date(value):
+        return len(value) == 8 and value.isdigit()
+
+    if len(argv) == 3 and is_date(argv[1]) and is_date(argv[2]):
+        return argv[1], argv[2]
+
+    if len(argv) in (2, 3):
+        year = argv[2] if len(argv) == 3 else None
+        try:
+            return month_date_range(argv[1], year)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            usage()
+
+    usage()
+
+
+def main():
+    start_date, end_date = parse_args(sys.argv)
 
     print(f"Fetching weather data for station {STATION_ID} ...")
     print(f"Date range: {start_date} to {end_date}")
