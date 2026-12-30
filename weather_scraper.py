@@ -16,6 +16,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 
+DEFAULT_FILE_PREFIX = "weather"
+
 API_URL = "https://api.weather.com/v2/pws/history/daily"
 CONFIG_PATH = os.path.join(Path.home(), ".config", "wu-download.conf")
 CONFIG_SECTION = "wu-download"
@@ -226,6 +228,12 @@ def parse_weather_data(json_data):
     return headers, data_rows
 
 
+def output_filename(start_date, end_date):
+    """Build the CSV file name: <station>_data_<start_date>_<end_date>.csv"""
+    station = STATION_ID if STATION_ID else DEFAUTL_FILE_PREFIX
+    return f"{station}_data_{start_date}_{end_date}.csv"
+
+
 def save_to_csv(headers, data, filename):
     """Save the weather data to a CSV file"""
     try:
@@ -295,7 +303,7 @@ def merge_months(months):
 def save_months(months):
     """Save each month into its own CSV file."""
     for month in months:
-        filename = f"weather_data_{month.start_date}_{month.end_date}.csv"
+        filename = output_filename(month.start_date, month.end_date)
         print(f"Saving data to {filename}...")
         save_to_csv(month.headers, month.data_rows, filename)
 
@@ -379,9 +387,9 @@ def main():
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
 
-    output_filename = f"weather_data_{start_date}_{end_date}.csv"
-    print(f"Saving data to {output_filename}...")
-    save_to_csv(headers, data, output_filename)
+    filename = output_filename(start_date, end_date)
+    print(f"Saving data to {filename}...")
+    save_to_csv(headers, data, filename)
 
 
 if __name__ == "__main__":

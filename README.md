@@ -51,17 +51,19 @@ export WU_STATION_ID="your_station_id"
 
 ## Usage
 
-Run the scraper:
+Run the scraper with the period to download, e.g. a single month:
 
 ```bash
-python3 weather_scraper.py
+python3 weather_scraper.py Apr 2026
 ```
 
 The script will:
 1. Fetch data directly from the Weather Underground API
 2. Parse the JSON response
-3. Extract all 30 days of daily weather data for April 2026
-4. Save the data to a CSV file named `weather_data_april_2026_<timestamp>.csv`
+3. Extract the daily weather data for the requested period
+4. Save the data to a CSV file named
+   `<station_id>_data_<start_date>_<end_date>.csv`, e.g.
+   `IABC1_data_20260401_20260430.csv`
 
 Takes only a few seconds to complete!
 
@@ -69,7 +71,7 @@ Takes only a few seconds to complete!
 
 The CSV file contains:
 - **Header row** with clear column names
-- **30 data rows** - one for each day of April 2026
+- **One data row per day** of the downloaded period
 - All measurements as clean numeric values
 
 Example output:
