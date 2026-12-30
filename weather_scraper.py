@@ -228,10 +228,22 @@ def parse_weather_data(json_data):
     return headers, data_rows
 
 
+def file_prefix():
+    """Station part of the CSV file name."""
+    return STATION_ID if STATION_ID else DEFAULT_FILE_PREFIX
+
+
 def output_filename(start_date, end_date):
     """Build the CSV file name: <station>_data_<start_date>_<end_date>.csv"""
-    station = STATION_ID if STATION_ID else DEFAUTL_FILE_PREFIX
-    return f"{station}_data_{start_date}_{end_date}.csv"
+    return f"{file_prefix()}_data_{start_date}_{end_date}.csv"
+
+
+def month_output_filename(start_date):
+    """Build the per month CSV file name: <station>_data_<YYYYMM>.csv
+
+    'start_date' is the first day of the month in YYYYMMDD format.
+    """
+    return f"{file_prefix()}_data_{start_date[:6]}.csv"
 
 
 def save_to_csv(headers, data, filename):
@@ -303,7 +315,7 @@ def merge_months(months):
 def save_months(months):
     """Save each month into its own CSV file."""
     for month in months:
-        filename = output_filename(month.start_date, month.end_date)
+        filename = month_output_filename(month.start_date)
         print(f"Saving data to {filename}...")
         save_to_csv(month.headers, month.data_rows, filename)
 

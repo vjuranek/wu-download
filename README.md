@@ -131,8 +131,9 @@ cannot be downloaded (months in the future, or months the station has no data
 for) are reported as a warning and skipped - the remaining months are still
 saved. The download only fails if no month at all could be downloaded.
 
-To save each month of the year into a separate CSV file (one file per month,
-named the same way as a single month download), add `--by-month` (or `-m`):
+To save each month of the year into a separate CSV file, named
+`<station_id>_data_<YYYYMM>.csv` (e.g. `IABC1_data_202604.csv`), add
+`--by-month` (or `-m`):
 
 ```bash
 python3 weather_scraper.py --by-month 2026
